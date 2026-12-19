@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4f8fb" />
+    <meta name="description" content="Рабочее место точки печати Send to Print" />
+    <title>Send to Print — заказы</title>
+    <link rel="icon" type="image/png" sizes="any" href="brand-logo.png?v=20261219-1" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="readability.css?v=20261219-4" />
+    <script src="config.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="login-screen" id="login-screen">
+      <section class="login-art" aria-label="Send to Print">
+        <div class="art-glow art-glow-one"></div>
+        <div class="art-glow art-glow-two"></div>
+        <div class="login-art-copy">
+          <div class="eyebrow eyebrow-light"><span class="eyebrow-dot"></span> РАБОЧЕЕ МЕСТО ТОЧКИ</div>
+          <h1>Печать<br />начинается <span>здесь.</span></h1>
+          <p>Заказы, файлы и выдача — всё важное на одном экране.</p>
+          <div class="art-preview" aria-hidden="true">
+            <div class="preview-head"><div class="preview-lines"><i></i><i></i></div><div class="preview-avatar">S</div></div>
+            <div class="preview-card"><div class="preview-icon">↗</div><div><b>Заказ №2481</b><small>Печать · PDF документ</small></div><span class="preview-status">Новый</span></div>
+            <div class="preview-card preview-card-soft"><div class="preview-icon preview-icon-green">✓</div><div><b>Заказ №2478</b><small>Готов к выдаче</small></div><span class="preview-status preview-status-green">Готово</span></div>
+          </div>
+        </div>
+        <div class="login-art-footer"><span>ПРОСТО. БЫСТРО. РЯДОМ.</span><span>© SEND TO PRINT</span></div>
+      </section>
+      <main class="login-panel">
+        <img class="login-panel-logo" src="brand-logo.png?v=20261219-1" alt="Send to Print and Pick Up" />
+        <div class="login-form-wrap">
+          <div class="login-heading">
+            <div class="eyebrow"><span class="eyebrow-dot"></span> ВХОД ДЛЯ СОТРУДНИКОВ</div>
+            <h2>С возвращением</h2>
+            <p>Войдите, чтобы управлять заказами вашей точки.</p>
+          </div>
+          <form id="login-form" class="form-stack">
+            <label class="field-label" for="password">Пароль точки</label>
+            <div class="input-wrap"><span class="input-icon input-lock">▣</span><input id="password" name="password" type="password" placeholder="Введите пароль" autocomplete="current-password" required /><button class="password-toggle" id="password-toggle" type="button" aria-label="Показать пароль">Показать</button></div>
+            <button class="button button-primary login-submit" type="submit"><span>Войти в рабочее место</span><span class="button-arrow">→</span></button>
+            <p class="form-error" id="login-error" role="alert"></p>
+          </form>
+          <div class="login-help"><span class="help-bubble">?</span><span>Не получается войти?</span><a href="https://t.me/shmoshlover" target="_blank" rel="noreferrer">Связаться с поддержкой</a></div>
+          <div class="login-legal">Защищённое подключение <span>·</span> Данные передаются по API вашей точки</div>
+        </div>
+      </main>
+    </div>
+
+    <div class="app-shell hidden" id="app-shell">
+      <aside class="sidebar">
+        <div class="workspace-caption">РАБОЧЕЕ МЕСТО</div>
+        <button class="nav-item nav-item-active" type="button"><span class="nav-icon nav-orders-icon">▤</span><span>Заказы</span><span class="nav-count" id="nav-count">0</span></button>
+        <div class="sidebar-bottom">
+          <div class="sidebar-tip"><div class="tip-spark">✳</div><b>Всё под контролем</b><p>Обновляйте список, чтобы видеть новые заказы.</p><button id="tip-refresh" type="button">Обновить список <span>→</span></button></div>
+          <div class="sidebar-user"><div class="user-avatar" id="shop-avatar">S</div><div class="user-info"><b id="sidebar-shop-name">Точка</b><span>Сотрудник точки</span></div><button class="logout-button" id="logout-button" type="button" title="Выйти" aria-label="Выйти">↗</button></div>
+        </div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <div class="breadcrumbs"><span>Рабочее место</span><span class="crumb-sep">/</span><b>Заказы</b></div>
+          <div class="topbar-actions"><div class="live-state"><span></span>Подключено</div><button class="icon-button" id="help-button" type="button" title="Информация" aria-label="Информация">?</button><button class="top-avatar" id="top-avatar" type="button" aria-label="Выйти">S</button><img class="topbar-logo" src="brand-logo.png?v=20261219-1" alt="Send to Print" /></div>
+        </header>
+        <section class="page-content">
+          <div class="page-heading-row">
+            <div><div class="eyebrow"><span class="eyebrow-dot"></span> ОБЗОР ТОЧКИ</div><h1>Заказы <span class="heading-spark">✳</span></h1><p class="shop-address" id="shop-address">Ваши заказы в одном месте</p></div>
+            <button class="button button-refresh" id="refresh-button" type="button"><span class="refresh-icon">↻</span><span>Обновить список</span></button>
+          </div>
+
+          <section class="stats-grid" aria-label="Сводка заказов">
+            <article class="stat-card stat-blue"><div class="stat-top"><span>Созданные заказы</span><span class="stat-icon stat-icon-blue">↘</span></div><div class="stat-value" id="created-count">0</div><div class="stat-foot"><span class="stat-indicator indicator-blue"></span>Ожидают обработки</div><div class="stat-decoration decoration-blue"></div></article>
+            <article class="stat-card stat-green"><div class="stat-top"><span>Готовы к выдаче</span><span class="stat-icon stat-icon-green">✓</span></div><div class="stat-value" id="ready-count">0</div><div class="stat-foot"><span class="stat-indicator indicator-green"></span>Ждут клиента</div><div class="stat-decoration decoration-green"></div></article>
+            <article class="stat-card stat-neutral"><div class="stat-top"><span>Всего в работе</span><span class="stat-icon stat-icon-neutral">▤</span></div><div class="stat-value" id="total-count">0</div><div class="stat-foot"><span class="stat-indicator indicator-neutral"></span>Текущие заказы</div><div class="stat-decoration decoration-neutral"></div></article>
+          </section>
+
+          <section class="orders-section">
+            <div class="orders-toolbar"><div><h2>Ваши заказы</h2><p id="orders-subtitle">Актуальный список заказов</p></div><div class="toolbar-controls"><label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Поиск по номеру или файлу" /><kbd>⌘ K</kbd></label><div class="filter-tabs" role="tablist" aria-label="Фильтр заказов"><button class="filter-tab filter-active" data-filter="all" type="button" role="tab">Все <span id="all-tab-count">0</span></button><button class="filter-tab" data-filter="created" type="button" role="tab">Созданные <span id="created-tab-count">0</span></button><button class="filter-tab" data-filter="ready" type="button" role="tab">Готовые <span id="ready-tab-count">0</span></button></div></div></div>
+            <div id="orders-area" class="orders-grid"><div class="loading-panel"><span class="spinner"></span><span>Загружаем заказы…</span></div></div>
+            <div class="last-updated" id="last-updated"></div>
+          </section>
+          <footer class="app-footer"><span>Send to Print <span>·</span> Рабочее место точки</span><button id="footer-help" type="button">Нужна помощь?</button></footer>
+        </section>
+      </main>
+    </div>
+
+    <div class="modal-backdrop hidden" id="modal-backdrop" role="presentation">
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" id="modal-close" type="button" aria-label="Закрыть">×</button><div class="modal-symbol" id="modal-symbol">✳</div><h2 id="modal-title"></h2><div class="modal-content" id="modal-content"></div><div class="modal-actions" id="modal-actions"></div></section>
+    </div>
+    <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  </body>
+</html>
