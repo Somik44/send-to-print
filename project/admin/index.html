@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f3f7fb" />
+    <title>Send to Print — администрирование</title>
+    <link rel="icon" type="image/png" href="/admin-panel/assets/logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/admin-panel/styles.css" />
+    <script src="/admin-panel/app.js" defer></script>
+  </head>
+  <body>
+    <div class="login-screen" id="login-screen">
+      <section class="login-card">
+        <div class="brand"><img src="/admin-panel/assets/logo.png" alt="" /><span>SEND TO <b>PRINT</b><small>ПАНЕЛЬ АДМИНИСТРАТОРА</small></span></div>
+        <p class="eyebrow">ЗАЩИЩЁННЫЙ ДОСТУП</p>
+        <h1>Вход в управление</h1>
+        <p class="intro">Управляйте точками печати и франшизами Send to Print.</p>
+        <form id="login-form" class="form-grid">
+          <label>Логин администратора<input id="admin-login" name="login" autocomplete="username" required placeholder="Введите логин" /></label>
+          <label>Пароль<input id="admin-password" name="password" type="password" autocomplete="current-password" required placeholder="Введите пароль" /></label>
+          <button class="button primary" type="submit">Войти <span>→</span></button>
+          <p class="notice error" id="login-error" role="alert"></p>
+        </form>
+      </section>
+      <div class="login-decoration" aria-hidden="true"><span>STP</span><i></i><i></i><i></i></div>
+    </div>
+
+    <div id="admin-app" class="admin-app hidden">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Send to Print"><img src="/admin-panel/assets/logo.png" alt="" /><span>SEND TO <b>PRINT</b><small>АДМИНИСТРИРОВАНИЕ</small></span></a>
+        <div class="topbar-right"><span class="session-pill"><i></i> Администратор</span><button class="button ghost" id="logout-button" type="button">Выйти</button></div>
+      </header>
+
+      <main class="main-content">
+        <div class="page-title-row">
+          <div><p class="eyebrow">УПРАВЛЕНИЕ СЕРВИСОМ</p><h1>Панель администратора</h1><p class="intro">Точки, администраторы и журналы сервиса — в одном месте.</p></div>
+          <button class="button ghost refresh-button" id="refresh-button" type="button"><span>↻</span> Обновить данные</button>
+        </div>
+
+        <div class="workspace">
+          <aside class="mode-card">
+            <p class="mode-label">РАЗДЕЛЫ</p>
+            <button class="mode-button active" type="button" data-mode="create-shop"><span class="mode-icon blue">＋</span><span><b>Новая точка</b><small>Подключить копицентр</small></span><i>›</i></button>
+            <button class="mode-button" type="button" data-mode="edit-shop"><span class="mode-icon green">✎</span><span><b>Редактирование</b><small>Данные и доступ точки</small></span><i>›</i></button>
+            <button class="mode-button" type="button" data-mode="create-franchise"><span class="mode-icon violet">◇</span><span><b>Новая франшиза</b><small>Платёжные реквизиты</small></span><i>›</i></button>
+            <button class="mode-button" type="button" data-mode="admins"><span class="mode-icon green">♙</span><span><b>Администраторы</b><small>Добавить аккаунт</small></span><i>›</i></button>
+            <button class="mode-button" type="button" data-mode="logs"><span class="mode-icon blue">▤</span><span><b>Выгрузка логов</b><small>Архивы за 3 дня</small></span><i>›</i></button>
+            <div class="side-help"><span>i</span><p>Пароль точки хранится в виде SHA-256-хеша. Секрет YooKassa шифруется API.</p></div>
+          </aside>
+
+          <section class="form-card">
+            <div class="form-card-head"><div><p class="eyebrow" id="form-eyebrow">ПОДКЛЮЧЕНИЕ</p><h2 id="form-title">Добавить точку печати</h2><p id="form-description">Укажите данные копицентра и доступ сотрудника.</p></div><div class="head-symbol" id="head-symbol">＋</div></div>
+            <div class="notice" id="notice" role="status" aria-live="polite"></div>
+
+            <form id="create-shop-form" class="form-grid mode-panel">
+              <div class="field-row two-col"><label>Название точки<input name="name" required maxlength="255" placeholder="Например, Копицентр на Горького" /></label><label>Франшиза<select name="franchise_id" id="create-franchise" required><option value="">Загрузка списка…</option></select></label></div>
+              <label>Адрес<input name="address" required maxlength="255" placeholder="Улица, дом, ориентир" /></label>
+              <div class="field-row two-col"><label>Часы работы<input name="w_hours" required maxlength="255" placeholder="Пн–Пт 09:00–18:00" /></label><label>Логин точки<input name="login" required maxlength="100" value="login" placeholder="Логин для входа" /></label></div>
+              <div class="field-row three-col"><label>Цена ч/б за страницу, ₽<input name="price_bw" type="number" min="0" step="0.01" required placeholder="0.00" /></label><label>Цена цветной за страницу, ₽<input name="price_cl" type="number" min="0" step="0.01" required placeholder="0.00" /></label><label>Пароль точки<input name="password" type="password" required autocomplete="new-password" placeholder="Новый пароль" /></label></div>
+              <div class="form-actions"><span>Сотрудник войдёт с логином и паролем точки.</span><button class="button primary" type="submit">Добавить точку <span>→</span></button></div>
+            </form>
+
+            <div id="edit-shop-panel" class="mode-panel hidden">
+              <label class="shop-picker">Выберите точку<select id="shop-select"><option value="">Загрузка списка…</option></select></label>
+              <form id="edit-shop-form" class="form-grid hidden">
+                <div class="field-row two-col"><label>Название точки<input name="name" required maxlength="255" /></label><label>Франшиза<select name="franchise_id" id="edit-franchise" required></select></label></div>
+                <label>Адрес<input name="address" required maxlength="255" /></label>
+                <div class="field-row two-col"><label>Часы работы<input name="w_hours" required maxlength="255" /></label><label>Логин точки<input name="login" required maxlength="100" /></label></div>
+                <div class="field-row three-col"><label>Цена ч/б за страницу, ₽<input name="price_bw" type="number" min="0" step="0.01" required /></label><label>Цена цветной за страницу, ₽<input name="price_cl" type="number" min="0" step="0.01" required /></label><label>Новый пароль<input name="password" type="password" autocomplete="new-password" placeholder="Оставьте пустым без изменений" /></label></div>
+                <div class="form-actions edit-actions"><button class="button status-button" id="toggle-shop-button" type="button">Выключить точку</button><button class="button primary" type="submit">Сохранить изменения <span>→</span></button></div>
+              </form>
+            </div>
+
+            <form id="create-franchise-form" class="form-grid mode-panel hidden">
+              <label>Название франшизы<input name="name" required maxlength="255" placeholder="Название франшизы" /></label>
+              <div class="field-row two-col"><label>YooKassa Shop ID<input name="yk_shop_id" required maxlength="64" placeholder="Идентификатор магазина" /></label><label>YooKassa Secret Key<input name="yk_secret_key" type="password" required autocomplete="new-password" placeholder="Секретный ключ" /></label></div>
+              <div class="form-actions"><span>Секретный ключ будет зашифрован на API.</span><button class="button primary" type="submit">Создать франшизу <span>→</span></button></div>
+            </form>
+
+            <form id="create-admin-form" class="form-grid mode-panel hidden">
+              <p class="panel-intro">Новый администратор получит отдельный вход в панель. Пароль хранится в базе в виде PBKDF2-хэша.</p>
+              <div class="field-row two-col"><label>Логин администратора<input name="login" required maxlength="100" autocomplete="off" placeholder="Например, manager" /></label><label>Временный пароль<input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="Не менее 8 символов" /></label></div>
+              <div class="form-actions"><span>Передайте пароль администратору безопасным способом.</span><button class="button primary" type="submit">Добавить администратора <span>→</span></button></div>
+              <section class="admin-list-section"><div class="list-heading"><h3>Администраторы</h3><button class="button ghost small-button" id="refresh-admins-button" type="button">Обновить</button></div><div id="admin-list" class="admin-list"><p class="empty-list">Список загружается…</p></div></section>
+            </form>
+
+            <section id="logs-panel" class="mode-panel hidden">
+              <p class="panel-intro">Выберите доступные журналы и создайте ZIP-архив. Архив хранится на сервере 3 дня; его можно скачать на компьютер или удалить раньше.</p>
+              <form id="log-export-form" class="form-grid">
+                <h3 class="section-title">Какие логи включить</h3>
+                <div id="log-source-list" class="log-source-list"><p class="empty-list">Список логов загружается…</p></div>
+                <div class="form-actions"><span>В архив попадут текущие логи и файлы ротации.</span><button class="button primary" type="submit">Создать архив <span>→</span></button></div>
+              </form>
+              <section class="export-history"><div class="list-heading"><h3>Готовые выгрузки</h3><button class="button ghost small-button" id="refresh-exports-button" type="button">Обновить</button></div><div id="log-export-list" class="log-export-list"><p class="empty-list">Выгрузок пока нет.</p></div></section>
+            </section>
+          </section>
+        </div>
+        <footer class="footer">Send to Print <span>·</span> Панель администратора</footer>
+      </main>
+    </div>
+  </body>
+</html>

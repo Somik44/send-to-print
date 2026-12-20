@@ -38,10 +38,12 @@
           <div class="login-heading">
             <div class="eyebrow"><span class="eyebrow-dot"></span> ВХОД ДЛЯ СОТРУДНИКОВ</div>
             <h2>С возвращением</h2>
-            <p>Войдите, чтобы управлять заказами вашей точки.</p>
+            <p>Введите логин и пароль, чтобы управлять заказами вашей точки.</p>
           </div>
           <form id="login-form" class="form-stack">
-            <label class="field-label" for="password">Пароль точки</label>
+            <label class="field-label" for="shop-login">Логин точки</label>
+            <div class="input-wrap"><span class="input-icon">◎</span><input id="shop-login" name="login" type="text" value="login" placeholder="Введите логин" autocomplete="username" required /></div>
+            <label class="field-label field-label-password" for="password">Пароль точки</label>
             <div class="input-wrap"><span class="input-icon input-lock">▣</span><input id="password" name="password" type="password" placeholder="Введите пароль" autocomplete="current-password" required /><button class="password-toggle" id="password-toggle" type="button" aria-label="Показать пароль">Показать</button></div>
             <button class="button button-primary login-submit" type="submit"><span>Войти в рабочее место</span><span class="button-arrow">→</span></button>
             <p class="form-error" id="login-error" role="alert"></p>

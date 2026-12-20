@@ -1,8 +1,18 @@
 import os
+import hashlib
+import secrets
 import mysql.connector
 from mysql.connector import errorcode
 from dotenv import load_dotenv
 import sys
+
+ADMIN_PASSWORD_ITERATIONS = 600_000
+
+
+def make_admin_hash(password):
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, ADMIN_PASSWORD_ITERATIONS)
+    return f"pbkdf2_sha256${ADMIN_PASSWORD_ITERATIONS}${salt.hex()}${digest.hex()}"
 
 
 def create_database(cursor, db_name):
@@ -72,6 +82,7 @@ def main():
             "  `w_hours` varchar(255) NOT NULL,"
             "  `price_bw` decimal(10,2) NOT NULL,"
             "  `price_cl` decimal(10,2) NOT NULL,"
+            "  `login` varchar(100) NOT NULL DEFAULT 'login',"
             "  `password` varchar(255) DEFAULT NULL,"
             "  `is_active` tinyint(1) DEFAULT '1',"
             "  `franchise_id` int NOT NULL,"
@@ -127,6 +138,18 @@ def main():
             ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci"
         )
 
+        TABLES['admins'] = (
+            "CREATE TABLE `admins` ("
+            "  `id` int unsigned NOT NULL AUTO_INCREMENT,"
+            "  `login` varchar(100) NOT NULL,"
+            "  `password_hash` varchar(255) NOT NULL,"
+            "  `is_active` tinyint(1) NOT NULL DEFAULT '1',"
+            "  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+            "  PRIMARY KEY (`id`),"
+            "  UNIQUE KEY `uq_admins_login` (`login`)"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+        )
+
         # Удаляем таблицы в обратном порядке, чтобы избежать ошибок с foreign key
         print("Удаление существующих таблиц (если они есть)...")
         cursor.execute("SET FOREIGN_KEY_CHECKS = 0;")
@@ -134,10 +157,11 @@ def main():
         cursor.execute("DROP TABLE IF EXISTS `shop`;")
         cursor.execute("DROP TABLE IF EXISTS `franchise`;")
         cursor.execute("DROP TABLE IF EXISTS `user_onboarding`;")
+        cursor.execute("DROP TABLE IF EXISTS `admins`;")
         cursor.execute("SET FOREIGN_KEY_CHECKS = 1;")
 
         # Создаем таблицы
-        for table_name in ['franchise', 'shop', 'order', 'user_onboarding']:
+        for table_name in ['franchise', 'shop', 'order', 'user_onboarding', 'admins']:
             table_description = TABLES[table_name]
             try:
                 print(f"Создание таблицы '{table_name}': ", end='')
@@ -148,6 +172,11 @@ def main():
                     print("уже существует.")
                 else:
                     print(err.msg)
+
+        cursor.execute(
+            "INSERT INTO admins (login, password_hash) VALUES (%s, %s)",
+            ("admin", make_admin_hash("1111"))
+        )
 
         # Фиксируем изменения
         cnx.commit()

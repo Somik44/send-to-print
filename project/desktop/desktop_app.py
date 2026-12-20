@@ -113,7 +113,7 @@ class AuthManager:
         logging.info(f"Request to {url} returned status: {response.status}")
         return response
 
-    async def login(self, password: str) -> bool:
+    async def login(self, login: str, password: str) -> bool:
         """Асинхронный логин через прокси"""
         try:
             hashed = hashlib.sha256(password.encode()).hexdigest()
@@ -122,7 +122,7 @@ class AuthManager:
             response = await make_aiohttp_request(
                 'POST',
                 f"{API_URL}/auth/login",
-                data={"password_hash": hashed},
+                data={"login": login, "password_hash": hashed},
                 timeout=aiohttp.ClientTimeout(total=10)
             )
 
@@ -148,9 +148,12 @@ class LoginDialog(QDialog):
     def setup_ui(self):
         self.setWindowTitle('Авторизация')
         self.setWindowIcon(QIcon(resource_path('logo.png')))
-        self.setFixedSize(320, 160)
+        self.setFixedSize(360, 205)
 
         layout = QFormLayout(self)
+        self.login_input = QLineEdit()
+        self.login_input.setText("login")
+        self.login_input.setPlaceholderText("Введите логин точки")
         self.password_input = QLineEdit()
         self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.password_input.setPlaceholderText("Введите пароль магазина")
@@ -161,13 +164,15 @@ class LoginDialog(QDialog):
         buttons.accepted.connect(self.authenticate)
         buttons.rejected.connect(self.reject)
 
+        layout.addRow("Логин:", self.login_input)
         layout.addRow("Пароль:", self.password_input)
         layout.addRow(buttons)
 
     def authenticate(self):
+        login = self.login_input.text().strip()
         password = self.password_input.text().strip()
-        if not password:
-            QMessageBox.warning(self, "Ошибка", "Введите пароль")
+        if not login or not password:
+            QMessageBox.warning(self, "Ошибка", "Введите логин и пароль")
             return
 
         # Блокируем UI во время аутентификации
@@ -176,9 +181,9 @@ class LoginDialog(QDialog):
         buttons.setEnabled(False)
 
         # Используем синхронный запрос через прокси
-        self.sync_authenticate(password)
+        self.sync_authenticate(login, password)
 
-    def sync_authenticate(self, password: str):
+    def sync_authenticate(self, login: str, password: str):
         """Синхронная аутентификация с использованием прокси"""
         try:
             hashed = hashlib.sha256(password.encode()).hexdigest()
@@ -187,7 +192,7 @@ class LoginDialog(QDialog):
             response = make_requests_request(
                 'POST',
                 f"{API_URL}/auth/login",
-                data={"password_hash": hashed},
+                data={"login": login, "password_hash": hashed},
                 timeout=10
             )
 
@@ -197,7 +202,7 @@ class LoginDialog(QDialog):
                 self.auth_manager.shop_info = data['shop_info']
                 self.accept()
             elif response.status_code == 401:
-                QMessageBox.critical(self, "Ошибка", "Неверный пароль")
+                QMessageBox.critical(self, "Ошибка", "Неверный логин или пароль")
             elif response.status_code == 403:
                 QMessageBox.critical(
                     self,

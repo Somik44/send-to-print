@@ -5,11 +5,13 @@
 *.jpg
 *.png
 *.log
+log_exports/
 *.env
 __pycache__/
 .venv/
 .vkbottle/
 !project/Web/brand-logo.png
 !project/landing/assets/logo.png
+!project/admin/assets/logo.png
 
 

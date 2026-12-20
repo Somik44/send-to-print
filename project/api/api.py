@@ -9,7 +9,11 @@ import websockets
 import aiomysql
 import jwt
 import hashlib
+import hmac
 import secrets
+import zipfile
+import re
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, HTTPException, UploadFile, Form, File, Query, WebSocket, Depends, Header, Request
 from fastapi.responses import JSONResponse, FileResponse, RedirectResponse, HTMLResponse
@@ -91,7 +95,6 @@ cipher = Fernet(MASTER_KEY.encode())
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 if not ADMIN_API_KEY:
     raise ValueError("ADMIN_API_KEY is not set in the environment file!")
-
 INTERNAL_API_KEY = os.getenv("INTERNAL_API_KEY")
 if not INTERNAL_API_KEY:
     raise ValueError("INTERNAL_API_KEY is not set in the environment file!")
@@ -101,6 +104,7 @@ JWT_ALGORITHM = os.getenv("JWT_ALGORITHM")
 ACCESS_TOKEN_EXPIRE_HOURS = int(os.getenv("ACCESS_TOKEN_EXPIRE_HOURS"))
 API_URL = os.getenv("API_URL")
 security = HTTPBearer()
+admin_security = HTTPBearer(auto_error=False)
 
 
 class TokenData(BaseModel):
@@ -115,6 +119,7 @@ class ShopCreate(BaseModel):
     w_hours: str
     price_bw: float
     price_cl: float
+    login: str = "login"
     password: str
     franchise_id: int
 
@@ -126,6 +131,7 @@ class ShopUpdate(BaseModel):
         w_hours: Optional[str] = None
         price_bw: Optional[float] = None
         price_cl: Optional[float] = None
+        login: Optional[str] = None
         password: Optional[str] = None
         franchise_id: Optional[int] = None
         is_active: Optional[int] = None
@@ -150,6 +156,20 @@ class PaymentCreateRequest(BaseModel):
     order_id: int
 
 
+class AdminLoginRequest(BaseModel):
+    login: str
+    password: str
+
+
+class AdminCreateRequest(BaseModel):
+    login: str
+    password: str
+
+
+class LogExportRequest(BaseModel):
+    sources: List[str]
+
+
 def rate_limit_key(request: Request):
     if request.headers.get("x-api-key") == INTERNAL_API_KEY:
         return "internal"
@@ -158,11 +178,20 @@ def rate_limit_key(request: Request):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await migrate_shop_login_column()
+    await migrate_admins_table()
+    cleanup_expired_log_exports()
     task = asyncio.create_task(clean_orphaned_files())
+    log_export_cleanup_task = asyncio.create_task(clean_log_exports_periodically())
     yield
     task.cancel()
+    log_export_cleanup_task.cancel()
     try:
         await task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await log_export_cleanup_task
     except asyncio.CancelledError:
         pass
 
@@ -174,6 +203,20 @@ app.add_middleware(SlowAPIMiddleware)
 
 UPLOAD_FOLDER = os.path.abspath('uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+LOG_EXPORT_DIR = Path(os.path.abspath(os.getenv("LOG_EXPORT_DIR", os.path.join(os.getcwd(), "log_exports"))))
+LOG_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+LOG_EXPORT_RETENTION = timedelta(days=3)
+ADMIN_PASSWORD_ITERATIONS = 600_000
+TELEGRAM_FILE_URL_SECRET = re.compile(rb"https?://api\.telegram\.org/file/bot[^\s/\"']+")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+LOG_SOURCES = {
+    "api": {"name": "API", "filename": "api.log", "dirs": [Path.cwd(), Path(__file__).resolve().parent, PROJECT_ROOT]},
+    "telegram": {"name": "Telegram бот", "filename": "bot.log", "dirs": [Path.cwd(), PROJECT_ROOT / "project" / "bot", PROJECT_ROOT]},
+    "vk": {"name": "VK бот", "filename": "vk_bot.log", "dirs": [Path.cwd(), PROJECT_ROOT / "project" / "bot", PROJECT_ROOT]},
+    "max": {"name": "MAX бот", "filename": "max_bot.log", "dirs": [Path.cwd(), PROJECT_ROOT / "project" / "bot", PROJECT_ROOT]},
+    "desktop": {"name": "Десктопное приложение", "filename": "desktop_app.log", "dirs": [Path.cwd(), PROJECT_ROOT / "project" / "desktop", PROJECT_ROOT]},
+}
 
 
 async def notify_bot(order_id: int, status: str):
@@ -269,6 +312,83 @@ async def get_db():
     )
 
 
+async def migrate_shop_login_column():
+    """Adds a default login to existing shop accounts without dropping data."""
+    conn = await get_db()
+    try:
+        async with conn.cursor(aiomysql.DictCursor) as cursor:
+            await cursor.execute("""
+                SELECT COUNT(*) AS column_exists
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'shop'
+                  AND COLUMN_NAME = 'login'
+            """)
+            row = await cursor.fetchone()
+            if not row or not row["column_exists"]:
+                await cursor.execute(
+                    "ALTER TABLE shop ADD COLUMN login VARCHAR(100) NOT NULL DEFAULT 'login' AFTER name"
+                )
+                logging.info("Added shop.login; existing shops use the default login")
+            else:
+                await cursor.execute("""
+                    UPDATE shop SET login = 'login'
+                    WHERE login IS NULL OR TRIM(login) = ''
+                """)
+                logging.info("Filled missing shop logins with the default login")
+        await conn.commit()
+    finally:
+        conn.close()
+
+
+def hash_admin_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    derived = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, ADMIN_PASSWORD_ITERATIONS)
+    return f"pbkdf2_sha256${ADMIN_PASSWORD_ITERATIONS}${salt.hex()}${derived.hex()}"
+
+
+def verify_admin_password(password: str, stored_hash: str) -> bool:
+    try:
+        algorithm, iterations, salt_hex, digest_hex = stored_hash.split("$", 3)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        derived = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), int(iterations)
+        ).hex()
+        return hmac.compare_digest(derived, digest_hex)
+    except (ValueError, TypeError):
+        return False
+
+
+async def migrate_admins_table():
+    """Create the admin account table and seed the requested initial account once."""
+    conn = await get_db()
+    try:
+        async with conn.cursor() as cursor:
+            await cursor.execute("""
+                CREATE TABLE IF NOT EXISTS admins (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    login VARCHAR(100) NOT NULL,
+                    password_hash VARCHAR(255) NOT NULL,
+                    is_active TINYINT(1) NOT NULL DEFAULT 1,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (id),
+                    UNIQUE KEY uq_admins_login (login)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """)
+            await cursor.execute("SELECT id FROM admins WHERE login = %s LIMIT 1", ("admin",))
+            existing_admin = await cursor.fetchone()
+            if not existing_admin:
+                await cursor.execute(
+                    "INSERT INTO admins (login, password_hash) VALUES (%s, %s)",
+                    ("admin", hash_admin_password("1111"))
+                )
+                logging.info("Created initial admin account")
+        await conn.commit()
+    finally:
+        conn.close()
+
+
 # Helper functions
 def decimal_to_float(obj):
     if isinstance(obj, Decimal):
@@ -284,10 +404,21 @@ def decrypt_value(value: str) -> str:
     return cipher.decrypt(value.encode()).decode()
 
 
-async def verify_admin_key(x_admin_key: str = Header(None)):
-    """Проверяет наличие и правильность секретного админского ключа."""
-    if x_admin_key != ADMIN_API_KEY:
-        raise HTTPException(status_code=403, detail="Invalid or missing Admin API Key")
+async def verify_admin_key(
+    x_admin_key: str = Header(None),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(admin_security),
+):
+    """Поддерживает старый API-key и JWT-сеанс новой веб-админки."""
+    if x_admin_key and hmac.compare_digest(x_admin_key, ADMIN_API_KEY):
+        return
+    if credentials and credentials.scheme.lower() == "bearer":
+        try:
+            payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+            if payload.get("role") == "admin" and payload.get("type") == "admin":
+                return
+        except jwt.InvalidTokenError:
+            pass
+    raise HTTPException(status_code=401, detail="Admin authentication required")
 
 
 async def get_franchise_credentials(franchise_id: int):
@@ -411,6 +542,19 @@ async def create_access_token(shop_data: dict) -> str:
     return token
 
 
+async def create_admin_access_token(admin_id: int, login: str) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS)
+    payload = {
+        "role": "admin",
+        "type": "admin",
+        "admin_id": admin_id,
+        "login": login,
+        "exp": expire,
+        "iat": datetime.now(timezone.utc),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
 async def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)) -> TokenData:
     """Верификация JWT токена"""
     try:
@@ -443,14 +587,14 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
 # Новые эндпоинты аутентификации
 @app.post("/auth/login")
 @limiter.limit("10/minute")
-async def shop_login(request: Request, password_hash: str = Form(...)):
+async def shop_login(request: Request, password_hash: str = Form(...), login: str = Form("login")):
     """Аутентификация точки и выдача токена"""
     try:
         async with await get_db() as conn:
             async with conn.cursor(aiomysql.DictCursor) as cursor:
                 await cursor.execute(
-                    "SELECT ID_shop, name, address, is_active FROM shop WHERE password = %s",
-                    (password_hash,)
+                    "SELECT ID_shop, name, address, is_active FROM shop WHERE login = %s AND password = %s",
+                    (login, password_hash)
                 )
                 shop = await cursor.fetchone()
 
@@ -488,6 +632,67 @@ async def shop_login(request: Request, password_hash: str = Form(...)):
         raise HTTPException(status_code=500, detail="Authentication error")
 
 
+@app.post("/admin/auth/login")
+@limiter.limit("5/minute")
+async def admin_login(request: Request, credentials: AdminLoginRequest):
+    login = credentials.login.strip()
+    async with await get_db() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(
+                "SELECT id, login, password_hash FROM admins WHERE login = %s AND is_active = 1 LIMIT 1",
+                (login,)
+            )
+            admin = await cursor.fetchone()
+
+    if not admin or not verify_admin_password(credentials.password, admin["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid admin credentials")
+
+    access_token = await create_admin_access_token(admin["id"], admin["login"])
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": ACCESS_TOKEN_EXPIRE_HOURS * 3600,
+        "admin": {"id": admin["id"], "login": admin["login"]},
+    }
+
+
+@app.get("/admin/admins", dependencies=[Depends(verify_admin_key)])
+async def list_admins():
+    async with await get_db() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(
+                "SELECT id, login, is_active, created_at FROM admins ORDER BY id"
+            )
+            return await cursor.fetchall()
+
+
+@app.post("/admin/admins", status_code=201, dependencies=[Depends(verify_admin_key)])
+async def create_admin(admin_data: AdminCreateRequest):
+    login = admin_data.login.strip()
+    if not login or len(login) > 100:
+        raise HTTPException(status_code=422, detail="Login must contain 1 to 100 characters")
+    if len(admin_data.password) < 8:
+        raise HTTPException(status_code=422, detail="Password must contain at least 8 characters")
+
+    try:
+        async with await get_db() as conn:
+            async with conn.cursor() as cursor:
+                await cursor.execute("SELECT id FROM admins WHERE login = %s LIMIT 1", (login,))
+                if await cursor.fetchone():
+                    raise HTTPException(status_code=409, detail="Admin with this login already exists")
+                await cursor.execute(
+                    "INSERT INTO admins (login, password_hash) VALUES (%s, %s)",
+                    (login, hash_admin_password(admin_data.password))
+                )
+                await conn.commit()
+                return {"id": cursor.lastrowid, "login": login}
+    except HTTPException:
+        raise
+    except Exception as error:
+        logging.error("Admin creation failed: %s", error)
+        raise HTTPException(status_code=500, detail="Could not create admin")
+
+
 @app.get("/auth/verify")
 async def verify_token_endpoint(current_shop: TokenData = Depends(verify_token)):
     """Эндпоинт для проверки валидности токена"""
@@ -508,6 +713,8 @@ async def get_orders(
     current_shop: TokenData = Depends(verify_token)
 ):
     """Получение заказов для авторизованной точки"""
+    if shop_id is not None and shop_id != current_shop.shop_id:
+        raise HTTPException(status_code=403, detail="Access denied")
     try:
         async with await get_db() as conn:
             async with conn.cursor() as cursor:
@@ -515,13 +722,8 @@ async def get_orders(
                 query = f"SELECT * FROM `order` WHERE status IN ({placeholders})"
                 params = status.copy()
 
-                if shop_id is not None:
-                    query += " AND ID_shop = %s"
-                    params.append(shop_id)
-                else:
-                    # Если shop_id не указан, показываем только заказы текущей точки
-                    query += " AND ID_shop = %s"
-                    params.append(current_shop.shop_id)
+                query += " AND ID_shop = %s"
+                params.append(current_shop.shop_id)
 
                 await cursor.execute(query, params)
                 result = await cursor.fetchall()
@@ -850,6 +1052,10 @@ async def create_payment_endpoint(data: PaymentCreateRequest):
 @app.post("/admin/shops", status_code=201, dependencies=[Depends(verify_admin_key)])
 async def create_shop(shop: ShopCreate):
     """Создание нового магазина (доступно без авторизации для админ-приложения)"""
+    if not shop.login.strip():
+        raise HTTPException(status_code=422, detail="Login cannot be empty")
+    if len(shop.login.strip()) > 100:
+        raise HTTPException(status_code=422, detail="Login cannot exceed 100 characters")
     try:
         async with await get_db() as conn:
             async with conn.cursor() as cursor:
@@ -861,10 +1067,10 @@ async def create_shop(shop: ShopCreate):
 
                 # Вставляем нового магазина
                 await cursor.execute("""
-                    INSERT INTO shop (name, address, w_hours, price_bw, price_cl, password, franchise_id)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO shop (name, address, w_hours, price_bw, price_cl, login, password, franchise_id)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """, (
-                shop.name, shop.address, shop.w_hours, shop.price_bw, shop.price_cl, shop.password, shop.franchise_id))
+                shop.name, shop.address, shop.w_hours, shop.price_bw, shop.price_cl, shop.login.strip(), shop.password, shop.franchise_id))
                 await conn.commit()
                 return {"message": "Shop created successfully", "id": cursor.lastrowid}
     except HTTPException:
@@ -889,7 +1095,7 @@ async def get_shop_by_id(shop_id: int):
     async with await get_db() as conn:
         async with conn.cursor(aiomysql.DictCursor) as cursor:
             await cursor.execute("""
-                SELECT ID_shop, name, address, w_hours, price_bw, price_cl, franchise_id, is_active
+                SELECT ID_shop, name, address, w_hours, price_bw, price_cl, login, franchise_id, is_active
                 FROM shop WHERE ID_shop = %s
             """, (shop_id,))
             shop = await cursor.fetchone()
@@ -926,6 +1132,13 @@ async def update_shop(shop_id: int, update_data: ShopUpdate):
             if update_data.price_cl is not None:
                 fields.append("price_cl = %s")
                 values.append(update_data.price_cl)
+            if update_data.login is not None:
+                if not update_data.login.strip():
+                    raise HTTPException(status_code=422, detail="Login cannot be empty")
+                if len(update_data.login.strip()) > 100:
+                    raise HTTPException(status_code=422, detail="Login cannot exceed 100 characters")
+                fields.append("login = %s")
+                values.append(update_data.login.strip())
             if update_data.franchise_id is not None:
                 fields.append("franchise_id = %s")
                 values.append(update_data.franchise_id)
@@ -955,15 +1168,192 @@ async def get_shops():
     try:
         async with await get_db() as conn:
             async with conn.cursor() as cursor:
-                await cursor.execute("SELECT name, ID_shop, address FROM shop")
+                await cursor.execute("SELECT name, ID_shop, address, login, is_active FROM shop")
                 shops = await cursor.fetchall()
-                return shops or JSONResponse(
-                    content={"message": "No shops found"},
-                    status_code=404
-                )
+                return shops or []
     except Exception as e:
         logging.error(f"Error: {traceback.format_exc()}")
         raise HTTPException(500, detail="Server error")
+
+
+def get_log_source_files(source_id: str) -> List[Path]:
+    source = LOG_SOURCES.get(source_id)
+    if not source:
+        return []
+
+    files = []
+    seen = set()
+    for directory in source["dirs"]:
+        base_path = Path(directory) / source["filename"]
+        for suffix in ("", ".1", ".2", ".3", ".4", ".5"):
+            path = Path(f"{base_path}{suffix}")
+            try:
+                resolved = path.resolve()
+                if resolved in seen or not resolved.is_file():
+                    continue
+                seen.add(resolved)
+                files.append(resolved)
+            except OSError:
+                continue
+    return sorted(files, key=lambda item: (item.name != source["filename"], item.name))
+
+
+def cleanup_expired_log_exports() -> None:
+    LOG_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+    cutoff = datetime.now(timezone.utc).timestamp() - LOG_EXPORT_RETENTION.total_seconds()
+    for archive_path in LOG_EXPORT_DIR.glob("*.zip"):
+        try:
+            if archive_path.stat().st_mtime < cutoff:
+                archive_path.unlink()
+        except OSError as error:
+            logging.warning("Could not remove expired log export %s: %s", archive_path.name, error)
+
+
+async def clean_log_exports_periodically() -> None:
+    while True:
+        await asyncio.sleep(600)
+        cleanup_expired_log_exports()
+
+
+def read_log_export_manifest(archive_path: Path) -> Optional[dict]:
+    try:
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            manifest = json.loads(archive.read("export.json").decode("utf-8"))
+            return manifest if isinstance(manifest, dict) else None
+    except (OSError, KeyError, zipfile.BadZipFile, json.JSONDecodeError):
+        return None
+
+
+def log_export_response(archive_path: Path, manifest: dict) -> dict:
+    return {
+        "id": archive_path.stem,
+        "created_at": manifest.get("created_at"),
+        "expires_at": manifest.get("expires_at"),
+        "sources": manifest.get("sources", []),
+        "file_count": manifest.get("file_count", 0),
+        "size_bytes": archive_path.stat().st_size,
+    }
+
+
+def validated_log_export_path(export_id: str) -> Path:
+    try:
+        if uuid.UUID(export_id).hex != export_id.lower():
+            raise ValueError("Invalid export id")
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=404, detail="Log export not found")
+    return LOG_EXPORT_DIR / f"{export_id}.zip"
+
+
+@app.get("/admin/log-sources", dependencies=[Depends(verify_admin_key)])
+async def list_log_sources():
+    result = []
+    for source_id, source in LOG_SOURCES.items():
+        files = get_log_source_files(source_id)
+        result.append({
+            "id": source_id,
+            "name": source["name"],
+            "available": bool(files),
+            "file_count": len(files),
+            "size_bytes": sum(path.stat().st_size for path in files),
+        })
+    return result
+
+
+@app.get("/admin/log-exports", dependencies=[Depends(verify_admin_key)])
+async def list_log_exports():
+    cleanup_expired_log_exports()
+    result = []
+    for archive_path in LOG_EXPORT_DIR.glob("*.zip"):
+        manifest = read_log_export_manifest(archive_path)
+        if manifest:
+            result.append(log_export_response(archive_path, manifest))
+    return sorted(result, key=lambda item: item["created_at"] or "", reverse=True)
+
+
+@app.post("/admin/log-exports", status_code=201, dependencies=[Depends(verify_admin_key)])
+async def create_log_export(export_request: LogExportRequest):
+    source_ids = list(dict.fromkeys(export_request.sources))
+    if not source_ids:
+        raise HTTPException(status_code=422, detail="Select at least one log source")
+    unknown_sources = [source_id for source_id in source_ids if source_id not in LOG_SOURCES]
+    if unknown_sources:
+        raise HTTPException(status_code=422, detail="Unknown log source")
+
+    selected_sources = []
+    for source_id in source_ids:
+        source = LOG_SOURCES[source_id]
+        files = get_log_source_files(source_id)
+        if not files:
+            raise HTTPException(status_code=404, detail=f"Log file is unavailable: {source['name']}")
+        selected_sources.append((source_id, source["name"], files))
+
+    export_id = uuid.uuid4().hex
+    archive_path = LOG_EXPORT_DIR / f"{export_id}.zip"
+    created_at = datetime.now(timezone.utc)
+    expires_at = created_at + LOG_EXPORT_RETENTION
+    manifest_sources = []
+    file_count = 0
+
+    try:
+        def build_archive():
+            nonlocal file_count
+            with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for source_id, source_name, paths in selected_sources:
+                    exported_names = []
+                    for index, file_path in enumerate(paths, start=1):
+                        archive_name = f"{source_id}/{index}-{file_path.parent.name}/{file_path.name}"
+                        log_contents = file_path.read_bytes()
+                        log_contents = TELEGRAM_FILE_URL_SECRET.sub(
+                            b"https://api.telegram.org/file/bot[REDACTED]", log_contents
+                        )
+                        archive.writestr(archive_name, log_contents)
+                        exported_names.append(archive_name)
+                        file_count += 1
+                    manifest_sources.append({"id": source_id, "name": source_name, "files": exported_names})
+
+                manifest = {
+                    "created_at": created_at.isoformat(),
+                    "expires_at": expires_at.isoformat(),
+                    "sources": manifest_sources,
+                    "file_count": file_count,
+                }
+                archive.writestr("export.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+
+        await asyncio.to_thread(build_archive)
+    except Exception as error:
+        archive_path.unlink(missing_ok=True)
+        logging.error("Could not create log export: %s", error)
+        raise HTTPException(status_code=500, detail="Could not create log export")
+
+    manifest = {
+        "created_at": created_at.isoformat(),
+        "expires_at": expires_at.isoformat(),
+        "sources": manifest_sources,
+        "file_count": file_count,
+    }
+    return log_export_response(archive_path, manifest)
+
+
+@app.get("/admin/log-exports/{export_id}/download", dependencies=[Depends(verify_admin_key)])
+async def download_log_export(export_id: str):
+    cleanup_expired_log_exports()
+    archive_path = validated_log_export_path(export_id)
+    if not archive_path.is_file():
+        raise HTTPException(status_code=404, detail="Log export not found or expired")
+    return FileResponse(
+        archive_path,
+        media_type="application/zip",
+        filename=f"send-to-print-logs-{export_id[:8]}.zip",
+    )
+
+
+@app.delete("/admin/log-exports/{export_id}", dependencies=[Depends(verify_admin_key)])
+async def delete_log_export(export_id: str):
+    archive_path = validated_log_export_path(export_id)
+    if not archive_path.is_file():
+        raise HTTPException(status_code=404, detail="Log export not found or expired")
+    archive_path.unlink()
+    return {"deleted": True}
 
 
 # Shops endpoints
@@ -1060,7 +1450,7 @@ async def get_all_user_ids(
     platform: Optional[str] = Query(None, description="Фильтр по платформе (telegram или vk)")
 ):
     if not INTERNAL_API_KEY or x_api_key != INTERNAL_API_KEY:
-        logging.warning(f"Unauthorized access attempt to user IDs. Key: {x_api_key}")
+        logging.warning("Unauthorized access attempt to user IDs")
         raise HTTPException(status_code=403, detail="Access denied")
 
     try:
@@ -1230,7 +1620,7 @@ async def admin_cancel_order(order_id: int, x_api_key: str = Header(None)):
     Используется для принудительной отмены заказа, если он не был отменён вебхуком.
     """
     if not INTERNAL_API_KEY or x_api_key != INTERNAL_API_KEY:
-        logging.warning(f"Unauthorized access attempt to cancel order {order_id}. Key: {x_api_key}")
+        logging.warning(f"Unauthorized access attempt to cancel order {order_id}")
         raise HTTPException(status_code=403, detail="Access denied")
 
     async with await get_db() as conn:
@@ -1316,6 +1706,10 @@ async def payment_return(order_id: int = Query(...)):
     except Exception as e:
         logging.error(f"Error in payment-return: {e}")
         return JSONResponse(status_code=200, content={"status": "ok"})
+
+
+ADMIN_PANEL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "admin"))
+app.mount("/admin-panel", StaticFiles(directory=ADMIN_PANEL_DIR, html=True), name="admin-panel")
 
 
 if __name__ == "__main__":

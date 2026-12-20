@@ -10,6 +10,7 @@
   const appShell = $("#app-shell");
   const loginForm = $("#login-form");
   const loginError = $("#login-error");
+  const loginInput = $("#shop-login");
   const passwordInput = $("#password");
   const ordersArea = $("#orders-area");
   const modalBackdrop = $("#modal-backdrop");
@@ -88,17 +89,18 @@
     event.preventDefault();
     setAuthError("");
     const api = configuredApiUrl();
+    const login = loginInput.value.trim();
     const password = passwordInput.value;
-    if (!api || !password) return;
+    if (!api || !login || !password) return;
     const submit = $(".login-submit", loginForm);
     submit.disabled = true;
     submit.innerHTML = "<span>Подключаемся…</span><span class=\"spinner spinner-button\"></span>";
     try {
       state.api = api;
       const passwordHash = await sha256(password);
-      const body = new URLSearchParams({ password_hash: passwordHash });
+      const body = new URLSearchParams({ login, password_hash: passwordHash });
       const response = await fetch(`${api}/auth/login`, { method: "POST", body });
-      if (response.status === 401) throw new Error("Неверный пароль точки. Проверьте данные и попробуйте снова.");
+      if (response.status === 401) throw new Error("Неверный логин или пароль точки. Проверьте данные и попробуйте снова.");
       if (response.status === 403) throw new Error("Эта точка выключена или недоступна. Обратитесь к администратору.");
       if (response.status === 429) throw new Error("Слишком много попыток. Немного подождите и попробуйте снова.");
       if (!response.ok) throw new Error(`Сервер вернул ошибку ${response.status}. Проверьте адрес API.`);

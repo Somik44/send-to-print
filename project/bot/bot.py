@@ -1140,7 +1140,7 @@ async def process_file(message: types.Message, state: FSMContext):
 
         # 2. Формируем URL для скачивания
         file_url = f"https://api.telegram.org/file/bot{API_TOKEN}/{file_info.file_path}"
-        logging.info(f"Starting the file download: {file_url}")
+        logging.info("Starting the file download from Telegram: %s", file_info.file_path)
 
         # 3. Скачиваем файл
         connector = aiohttp.TCPConnector(ssl=True)
@@ -1325,7 +1325,7 @@ async def process_photo(message: types.Message, state: FSMContext):
 
         # 2. Формируем URL для скачивания
         file_url = f"https://api.telegram.org/file/bot{API_TOKEN}/{file_info.file_path}"
-        logging.info(f"Starting the photo download: {file_url}")
+        logging.info("Starting the photo download from Telegram: %s", file_info.file_path)
 
         # 3. Скачиваем фото
         connector = aiohttp.TCPConnector(ssl=True)
