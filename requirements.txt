@@ -13,3 +13,12 @@ aiogram
 PyPDF2
 pywin32
 python-dotenv
+cryptography
+yookassa
+slowapi
+mysql-connector-python
+python-magic-bin
+pyclamd
+vkbottle
+maxapi
+Pillow

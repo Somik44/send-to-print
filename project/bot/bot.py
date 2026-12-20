@@ -401,7 +401,7 @@ async def process_shop(message: types.Message, state: FSMContext):
         f"• Черно-белая: {shop['price_bw']:.2f} руб/стр\n"
         f"• Цветная: {shop['price_cl']:.2f} руб/стр\n\n"
         f"📎 Отправьте PDF, DOC, DOCX файл или PNG, JPEG, JPG картинку размером не более 20 МБ для расчета стоимости\n"
-	f"❗ Внимание! Если вы отправляете картинку, то прикрепляйте ее в виде файла!\n"
+	    f"❗ Внимание! Если вы отправляете картинку, то прикрепляйте ее в виде файла!\n"
         f"Используйте /reset для отмены заказа."
     )
     await message.answer(response, reply_markup=types.ReplyKeyboardRemove())

@@ -198,6 +198,14 @@ class LoginDialog(QDialog):
                 self.accept()
             elif response.status_code == 401:
                 QMessageBox.critical(self, "Ошибка", "Неверный пароль")
+            elif response.status_code == 403:
+                QMessageBox.critical(
+                    self,
+                    "Ошибка",
+                    "Точка выключена или недоступна.\nОбратитесь к администратору."
+                )
+            elif response.status_code == 429:
+                QMessageBox.critical(self, "Ошибка", "Слишком много запросов, подождите пожалуйста.")
             else:
                 QMessageBox.critical(self, "Ошибка", f"Ошибка подключения: {response.status_code}")
 
@@ -493,7 +501,7 @@ class FileReceiverApp(QWidget):
             resp = await self.auth_manager.make_authenticated_request(
                 'GET',
                 f"{API_URL}/orders",
-                params={'status': ['received', 'ready']}
+                params={'status': ['paid', 'ready']}
             )
 
             if resp.status == 200:
@@ -506,6 +514,9 @@ class FileReceiverApp(QWidget):
                 logging.warning("Session expired - received 401 from server")
                 self.show_error("Сессия истекла. Пожалуйста, перезайдите.")
                 self.close()
+            elif resp.status == 429:
+                logging.error(f"Too many requests")
+                self.show_error("Слишком много запросов, подождите пожалуйста.")
             else:
                 error_text = await resp.text()
                 logging.error(f"Failed to load orders: {resp.status}, {error_text}")
@@ -534,7 +545,7 @@ class FileReceiverApp(QWidget):
                 widget = self.create_order_widget(order)
                 item.setSizeHint(widget.sizeHint())
 
-                target_list = self.received_list if order['status'] == 'received' else self.ready_list
+                target_list = self.received_list if order['status'] == 'paid' else self.ready_list
                 target_list.addItem(item)
                 target_list.setItemWidget(item, widget)
                 self.current_items[order['ID']] = (item, widget)
@@ -553,11 +564,11 @@ class FileReceiverApp(QWidget):
         label_text = f"Заказ №{order['ID']}: {file_name}"
         label = QLabel(label_text)
         label.setWordWrap(True)
-        color = "#dc3545" if order['status'] == 'received' else "#28a745"
+        color = "#dc3545" if order['status'] == 'paid' else "#28a745"
         label.setStyleSheet(f"QLabel {{ color: {color}; font-weight: 600; font-size: 13px; padding: 5px; }}")
 
         buttons = []
-        if order['status'] == 'received':
+        if order['status'] == 'paid':
             btn_download = QPushButton("Файл")
             if order['ID'] in self.current_downloads:
                 btn_download.setEnabled(False)
@@ -657,9 +668,9 @@ class FileReceiverApp(QWidget):
                 try:
                     if os.path.isfile(file_path):
                         os.remove(file_path)
-                        logging.info(f"Удален файл: {filename}")
+                        logging.info(f"File deleted: {filename}")
                 except Exception as e:
-                    logging.error(f"Ошибка удаления файла {filename}: {str(e)}")
+                    logging.error(f"File deletion error {filename}: {str(e)}")
         super().closeEvent(event)
 
 

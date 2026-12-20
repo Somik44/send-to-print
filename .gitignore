@@ -1,4 +1,10 @@
 *.docx
+*.doc
+*.pdf
+*.jpeg
+*.jpg
+*.png
 *.log
 *.env
 __pycache__/
+.vkbottle/
