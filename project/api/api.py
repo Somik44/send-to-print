@@ -77,7 +77,7 @@ LOGGING_CONFIG = {
  
 # TELEGRAM_BOT_URL = "https://t.me/print_there_bot"
 TELEGRAM_BOT_URL = "tg://resolve?domain=print_there_bot"
-VK_BOT_URL = "https://vk.com/im?sel=-236864741"
+VK_BOT_URL = "https://vk.ru/im?sel=-236864741"
 MAX_BOT_URL = "https://max.ru/id526220392706_bot"
 env_path = os.path.join(os.path.dirname(__file__), 'config.env')
 load_dotenv(dotenv_path=env_path)
@@ -1284,7 +1284,7 @@ async def payment_return(order_id: int = Query(...)):
                     tg_url = f"tg://resolve?domain={bot_username}"
                     web_url = f"https://t.me/{bot_username}"
 
-                    html_content = f"""<!DOCTYPE html>
+                    html_content = f"""<!DOCTYPE html>ч
                 <html>
                 <head>
                     <meta charset="UTF-8">

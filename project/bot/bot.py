@@ -376,7 +376,7 @@ async def agree_terms_handler(callback: types.CallbackQuery):
     await callback.message.delete()
     await callback.message.answer(
         "Спасибо! Теперь вы можете пользоваться ботом.\n"
-        "Нажмите /new_order для начала.",
+        "Нажмите /start для начала.",
         reply_markup=types.ReplyKeyboardRemove()
     )
     await callback.answer()
@@ -1060,7 +1060,7 @@ async def cmd_new_order(message: types.Message, state: FSMContext):
 
 @dp.message(Form.shop_selection)
 async def process_shop(message: types.Message, state: FSMContext):
-    if not await ensure_onboarding(bot, str(chat_id), "telegram"):
+    if not await ensure_onboarding(bot, str(message.chat.id), "telegram"):
         return
     async with aiohttp.ClientSession() as session:
         async with session.get(f"{API_URL}/shops/{message.text}", headers={"x-api-key": INTERNAL_API_KEY}) as resp:

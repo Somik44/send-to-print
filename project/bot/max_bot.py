@@ -158,13 +158,13 @@ async def _mark_agreed(user_id: str):
         )
 
 
-async def ensure_onboarding(user_id: str) -> bool:
+async def ensure_onboarding(user_id: str, name: str = None) -> bool:
     status = await _get_onboarding_status(user_id)
     welcomed = status.get("welcomed", False)
     agreed = status.get("agreed", False)
     if not welcomed:
         await _mark_welcomed(user_id)
-        await _send_welcome_and_agreement(user_id)
+        await _send_welcome_and_agreement(user_id, name=name)
         return False
     if not agreed:
         await _request_agreement(user_id)
@@ -492,13 +492,16 @@ def restart_timer(user_id: str, context: MemoryContext):
 async def handle_messages(event: MessageCreated, context: MemoryContext):
     update_chat_mapping(event)
     user_id = get_user_id(event)
+    user = event.from_user
+    name = user.full_name or user.first_name or "друг"
+
     if not user_id:
         return
 
     state = await context.get_state()
     # Проверка онбординга только если пользователь ещё не в процессе заказа
     if state is None:
-        if not await ensure_onboarding(user_id):
+        if not await ensure_onboarding(user_id, name=name):
             return  # бот сам отправил приветствие или запрос согласия
 
     # Обработка текста (для комментария)
@@ -1116,10 +1119,8 @@ async def on_bot_started(event: BotStarted):
     chat_id = event.chat_id
     if chat_id:
         user_chat_mapping[user_id] = chat_id
-
     # Получаем имя пользователя (если есть)
-    first = getattr(event.user, 'first_name', None)
-    name = str(first) if first else "друг"
+    name = event.user.full_name
 
     # Проверяем, приветствовали ли мы его ранее
     status = await _get_onboarding_status(user_id)
