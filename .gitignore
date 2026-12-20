@@ -7,4 +7,9 @@
 *.log
 *.env
 __pycache__/
+.venv/
 .vkbottle/
+!project/Web/brand-logo.png
+!project/landing/assets/logo.png
+
+

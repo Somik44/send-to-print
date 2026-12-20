@@ -11,6 +11,7 @@ qasync
 requests
 aiogram
 PyPDF2
+python-docx
 pywin32
 python-dotenv
 cryptography
