@@ -11,5 +11,6 @@ __pycache__/
 .vkbottle/
 !project/Web/brand-logo.png
 !project/landing/assets/logo.png
-
-
+node_modules/
+project/desktop/build/
+project/desktop/dist/
